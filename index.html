@@ -1,0 +1,163 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pending Amount Dashboard</title>
+  <style>
+    :root{--bg:#f5f7fb;--card:#ffffff;--accent:#1f6feb;--muted:#6b7280}
+    body{font-family:Inter,ui-sans-serif,system-ui,Arial;margin:0;background:var(--bg);color:#0f172a}
+    .container{max-width:780px;margin:40px auto;padding:24px}
+    .header{display:flex;align-items:center;justify-content:space-between}
+    h1{font-size:20px;margin:0}
+    .card{background:var(--card);border-radius:12px;padding:20px;margin-top:18px;box-shadow:0 6px 18px rgba(15,23,42,0.06)}
+    .big{font-size:28px;font-weight:700}
+    .muted{color:var(--muted)}
+    .row{display:flex;gap:12px;align-items:center}
+    .box{background:#fff;border-radius:10px;padding:18px;min-width:320px;border:1px solid rgba(15,23,42,0.04)}
+    label{display:block;font-size:13px;margin-bottom:6px;color:var(--muted)}
+    input[type=date],select{padding:8px;border-radius:8px;border:1px solid #e6eef9}
+    .value{font-size:22px;font-weight:600}
+    .small{font-size:13px;color:var(--muted)}
+    .footer{margin-top:14px;font-size:13px;color:var(--muted)}
+    .toggle{display:inline-flex;gap:8px;align-items:center}
+    .note{margin-top:8px;font-size:13px;color:#9aa3b2}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Muhammad Abdul Raffay khan — welcome</h1>
+      <div class="small muted">Dashboard</div>
+    </div><div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+    <div>
+      <div class="small muted">Pending amount to give</div>
+      <div class="big">Sulieman khan</div>
+    </div>
+    <div class="box">
+      <div class="small muted">Base amount</div>
+      <div class="value" id="baseAmt">₹70.00</div>
+      <div class="note">(Base: 70 Rs)</div>
+    </div>
+  </div>
+
+  <div style="margin-top:18px;display:flex;gap:14px;flex-wrap:wrap">
+    <div style="min-width:240px">
+      <label>Due date (last date to pay) — increases start the day after</label>
+      <input id="dueDate" type="date" />
+    </div>
+
+    <div style="min-width:180px">
+      <label>Markup mode</label>
+      <select id="mode">
+        <option value="compound">Compound 20% each day (×1.2ⁿ)</option>
+        <option value="linear">Linear: +20% of base each day (+14 Rs/day)</option>
+      </select>
+    </div>
+
+    <div style="min-width:160px">
+      <label>Base amount (Rs)</label>
+      <input id="baseInput" type="number" min="0" step="0.01" value="70" />
+    </div>
+
+  </div>
+
+  <div style="margin-top:18px;display:flex;gap:16px;flex-wrap:wrap">
+    <div class="box" style="flex:1">
+      <div class="small muted">Today</div>
+      <div class="value" id="today"></div>
+      <div class="note" id="daysNote"></div>
+    </div>
+
+    <div class="box" style="flex:1">
+      <div class="small muted">Pending amount (calculated)</div>
+      <div class="value" id="pending"></div>
+      <div class="note" id="calcNote"></div>
+    </div>
+  </div>
+
+  <div class="footer">The calculation syncs with your system calendar and updates automatically. Use the mode selector to choose linear or compound markup.</div>
+</div>
+
+  </div>  <script>
+    // Helper: format currency (Rs)
+    function formatRs(x){
+      const n = Number(x);
+      if (isNaN(n)) return '₹0.00';
+      return '₹' + n.toFixed(2);
+    }
+
+    // Set default due date to today (as user said "today was last date")
+    const dueInput = document.getElementById('dueDate');
+    const todayEl = document.getElementById('today');
+    const pendingEl = document.getElementById('pending');
+    const daysNote = document.getElementById('daysNote');
+    const calcNote = document.getElementById('calcNote');
+    const modeSelect = document.getElementById('mode');
+    const baseInput = document.getElementById('baseInput');
+
+    function toISODateLocal(d){
+      const off = d.getTimezoneOffset();
+      const local = new Date(d.getTime() - off*60*1000);
+      return local.toISOString().slice(0,10);
+    }
+
+    // default: due date = today
+    const now = new Date();
+    dueInput.value = toISODateLocal(now);
+
+    function daysBetween(dateA, dateB){
+      // floor difference in local days
+      const a = new Date(dateA.getFullYear(), dateA.getMonth(), dateA.getDate());
+      const b = new Date(dateB.getFullYear(), dateB.getMonth(), dateB.getDate());
+      const diff = Math.round((a - b) / (1000*60*60*24));
+      return diff;
+    }
+
+    function calculate(){
+      const base = Number(baseInput.value) || 0;
+      const mode = modeSelect.value;
+      const today = new Date();
+      const due = new Date(dueInput.value + 'T00:00:00');
+
+      // increases start the day after due date
+      const overdueDays = Math.max(0, daysBetween(today, due));
+
+      // If due date is today -> overdueDays = 0
+      // If today is after due, e.g., due 2025-11-18 and today 2025-11-20 => overdueDays=2
+
+      let pending = base;
+      let breakdown = '';
+      if (overdueDays <= 0){
+        pending = base;
+        breakdown = 'On time — no markup yet.';
+      } else {
+        if (mode === 'compound'){
+          // compound: base * (1.2 ^ overdueDays)
+          pending = base * Math.pow(1 + 0.20, overdueDays);
+          breakdown = `Compound: base × (1.2^${overdueDays})`;
+        } else {
+          // linear: base + (base * 0.2 * overdueDays)
+          pending = base + (base * 0.20 * overdueDays);
+          breakdown = `Linear: base + base × 0.2 × ${overdueDays}`;
+        }
+      }
+
+      // Display
+      todayEl.textContent = toISODateLocal(today);
+      pendingEl.textContent = formatRs(pending);
+      daysNote.textContent = overdueDays > 0 ? `${overdueDays} day(s) overdue — markup applied starting tomorrow after due date.` : 'Due today or future — no markup yet.';
+      calcNote.textContent = breakdown + ` (base: ₹${base.toFixed(2)})`;
+    }
+
+    // Update whenever inputs change and once per minute to stay in sync
+    dueInput.addEventListener('change', calculate);
+    modeSelect.addEventListener('change', calculate);
+    baseInput.addEventListener('input', calculate);
+
+    calculate();
+    setInterval(calculate, 60*1000);
+  </script></body>
+  </html>
